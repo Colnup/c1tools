@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import typer
-from rich.console import Console
+from .ui import console, parallel, status
 
 from . import archive, gitsetup, prompts
 from .config import (
@@ -35,7 +35,6 @@ from .project import (
 )
 
 app = typer.Typer(no_args_is_help=True, add_completion=True)
-console = Console()
 
 
 @app.callback()
@@ -203,14 +202,21 @@ def _current() -> Context:
 
 
 def _build(ctx: Context, names: list[str]) -> tuple[list[Path], list[str]]:
+    """Build features in parallel; a failing feature doesn't stop the others."""
+
+    def one(name: str) -> tuple[list[Path], str | None]:
+        with status(f"Building {name}..."):
+            try:
+                return FEATURES[name].build(ctx), None
+            except C1Error as e:
+                return [], f"{name}: {e}"
+
     outputs: list[Path] = []
     failures: list[str] = []
-    for name in names:
-        with console.status(f"Building {name}..."):
-            try:
-                outputs += FEATURES[name].build(ctx)
-            except C1Error as e:
-                failures.append(f"{name}: {e}")
+    for built, failure in parallel(one, names):
+        outputs += built
+        if failure:
+            failures.append(failure)
     return outputs, failures
 
 
@@ -265,7 +271,7 @@ def build(feature: str = typer.Argument(..., help="Feature to build.")) -> None:
 def present() -> None:
     """Build the slides (HTML only) and open them in the browser."""
     ctx = _current()
-    with console.status("Building slides..."):
+    with status("Building slides..."):
         html = build_html(ctx)
     subprocess.Popen(
         ["xdg-open", html.as_uri()], stdout=subprocess.DEVNULL, start_new_session=True

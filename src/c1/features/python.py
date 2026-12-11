@@ -6,7 +6,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from rich.console import Console
+from ..ui import console
 
 from .. import prompts
 from ..archive import project_files
@@ -14,8 +14,6 @@ from ..errors import C1Error
 from ..pandoc import DATA
 from ..project import IncomingFiles, slugify
 from .base import Context, Feature, open_in_vscode
-
-console = Console()
 
 
 def is_marimo_source(text: str) -> bool:

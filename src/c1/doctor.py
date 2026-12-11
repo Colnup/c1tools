@@ -7,14 +7,13 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from rich.console import Console
+from .ui import console
 
 from . import prompts
 from .config import Config
 from .gitsetup import GITCONFIG, include_installed
 from .pandoc import DATA
 
-console = Console()
 PDF_EXTENSION = "tomoki1207.pdf"
 VSCODE_STORAGE = Path.home() / ".config/Code/User/globalStorage/storage.json"
 VSCODE_REPO = """[code]

@@ -6,7 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from rich.console import Console
+from ..ui import console
 
 from .. import prompts
 from ..archive import project_files
@@ -14,7 +14,6 @@ from ..errors import C1Error
 from ..project import IncomingFiles, slugify
 from .base import Context, Feature, open_in_vscode
 
-console = Console()
 JS_SUFFIXES = (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".vue")
 MAIN_CANDIDATES = ["index", "main", "server", "app"]
 

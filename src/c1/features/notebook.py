@@ -18,7 +18,7 @@ import tomllib
 from pathlib import Path
 from string import Template
 
-from rich.console import Console
+from ..ui import console, parallel, status
 
 from .. import prompts
 from ..archive import project_files
@@ -34,9 +34,9 @@ from .python import (
     is_marimo_source,
 )
 
-console = Console()
 MARKER = "# c1: essentials"
 HEADER_RE = re.compile(r"^# /// script\n(.*?)^# ///$\n?", re.MULTILINE | re.DOTALL)
+EXPORTS = [("ipynb", ["--include-outputs"]), ("html", []), ("pdf", [])]
 NEW_HEADER = '# /// script\n# requires-python = ">=3.12"\n# dependencies = []\n# ///\n'
 
 
@@ -273,21 +273,20 @@ class Notebook(Feature):
         return excluded
 
     def build(self, ctx: Context) -> list[Path]:
-        outputs = []
-        for nb in notebooks(ctx.root):
+        """Notebooks in parallel; each one pruned, then its exports in parallel."""
+
+        def one_notebook(nb: Path) -> list[Path]:
             pruned = ctx.dist / nb.name
-            prune(nb, pruned)
-            outputs.append(pruned)
+            with status(f"Pruning {nb.name}..."):
+                prune(nb, pruned)
             sandbox = inline_dependencies(pruned.read_text()) is not None
             marimo = ["marimo"] if sandbox else ["uv", "run", "marimo"]
             flags = ["--sandbox"] if sandbox else []
-            for fmt, extra in [
-                ("ipynb", ["--include-outputs"]),
-                ("html", []),
-                ("pdf", []),
-            ]:
+
+            def export(spec: tuple[str, list[str]]) -> Path:
+                fmt, extra = spec
                 out = pruned.with_suffix(f".{fmt}")
-                with console.status(f"Exporting {nb.name} to {fmt}..."):
+                with status(f"Exporting {nb.name} to {fmt}..."):
                     cmd = [*marimo, "export", fmt, str(pruned), "-o", str(out)]
                     _run(
                         cmd + extra + flags,
@@ -295,9 +294,13 @@ class Notebook(Feature):
                         f"marimo export {fmt}",
                         echo=False,
                     )
-                outputs.append(out)
+                return out
+
+            return [pruned, *parallel(export, EXPORTS)]
+
+        built = parallel(one_notebook, notebooks(ctx.root))
         shutil.rmtree(ctx.dist / "__marimo__", ignore_errors=True)  # export cache
-        return outputs
+        return [out for outputs in built for out in outputs]
 
     def open(self, ctx: Context) -> bool:
         found = notebooks(ctx.root)

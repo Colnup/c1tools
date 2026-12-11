@@ -2,13 +2,11 @@
 
 import subprocess
 
-from rich.console import Console
+from .ui import console
 
 from . import prompts
 from .features.base import Context
 from .project import slugify
-
-console = Console()
 
 
 def setup_remote(ctx: Context) -> None:

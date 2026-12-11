@@ -22,6 +22,7 @@ from .features import FEATURES, Context
 from .features.slides import build_html
 from .manifest import MANIFEST, Manifest, find_root
 from .pandoc import copy_user_templates
+from .remote import setup_remote
 from .project import (
     Incoming,
     IncomingFiles,
@@ -150,6 +151,8 @@ def proj(
     ctx = Context(root, manifest, config)
     for feature in features:
         FEATURES[feature].setup(ctx)
+    if any(FEATURES[f].code for f in features):
+        setup_remote(ctx)
     update_lesson_index(lesson)
     if len(authors) > 1:
         save_state({**load_state(), "last_coauthors": authors[1:]})
@@ -173,7 +176,10 @@ def add(
     if feature == "report" and not manifest.report:
         manifest.report = f"{manifest.name}.md"
     manifest.save(root)
-    FEATURES[feature].setup(Context(root, manifest, load_config()))
+    ctx = Context(root, manifest, load_config())
+    FEATURES[feature].setup(ctx)
+    if FEATURES[feature].code:
+        setup_remote(ctx)
     update_lesson_index(root.parent)
     console.print(f"[green]✓[/] {feature} added to {manifest.name}")
 

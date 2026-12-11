@@ -60,6 +60,12 @@ needed_for = "slides PDF (decktape)"
 fedora = ["chromium"]
 arch = ["chromium"]
 
+[jdk]
+bin = ["javac"]
+needed_for = "java"
+fedora = ["java-latest-openjdk-devel"]
+arch = ["jdk-openjdk"]
+
 [marimo]
 bin = ["marimo"]
 needed_for = "notebook"

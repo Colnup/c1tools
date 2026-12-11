@@ -6,6 +6,9 @@ from pathlib import Path
 
 from .errors import C1Error
 
+# Also applied outside school_dir, where the scoped global gitignore is not.
+C1_GITIGNORE = Path(__file__).parent / "data" / "gitignore"
+
 CODE_SUFFIXES = {
     ".py", ".ipynb", ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".vue", ".java",
     ".kt", ".c", ".h", ".cpp", ".hpp", ".cc", ".rs", ".go", ".sh", ".sql", ".php",
@@ -24,7 +27,8 @@ CODE_FILES = {
 def project_files(root: Path) -> list[str]:
     """Tracked + untracked non-ignored files, relative to `root` (no commit needed)."""
     result = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard",
+         f"--exclude-from={C1_GITIGNORE}", "-z"],
         cwd=root, capture_output=True, text=True,
     )  # fmt: skip
     if result.returncode != 0:

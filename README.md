@@ -25,6 +25,23 @@ c1 present        # build the slides HTML and open it
 
 Add `-y` to any command to accept every default.
 
+## Features
+
+A project combines features, pre-selected from the downloaded files and recorded in `.c1.yaml`:
+
+| Feature    | Setup                                                        | `c1 submit`                     |
+|------------|--------------------------------------------------------------|---------------------------------|
+| `report`   | Markdown report (Obsidian frontmatter)                       | PDF (LuaLaTeX)                  |
+| `slides`   | `slides/slides.md` + Justfile                                | `slides.html`, `slides.pdf`     |
+| `python`   | `uv init`, dependencies from imports or `requirements.txt`   | source zip                      |
+| `notebook` | marimo notebook (converted from `.ipynb` or from a template) | pruned `.py`, `.ipynb`, `.html`, `.pdf` |
+| `js`       | pnpm (migrates npm/yarn), nodemon, `dev` script              | source zip                      |
+| `java`     | nothing imposed                                              | source zip                      |
+| `code`     | anything else                                                | source zip                      |
+
+Code features open in VS Code with the profile set in `vscode_profiles`, and offer a git
+remote when `git_remote_base` is set. Source zips follow git ignore rules plus c1's own gitignore.
+
 ## Customising
 
 `c1 config --templates` copies `header.tex`, `metadata.yaml`, `callouts.css` and

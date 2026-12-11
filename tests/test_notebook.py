@@ -7,11 +7,12 @@ import pytest
 from c1.config import Config
 from c1.features import FEATURES, Context
 from c1.features.notebook import (
-    essentials_block,
+    inject_essentials,
     inline_dependencies,
     notebooks,
     prune,
     requirement_name,
+    split_imports,
 )
 from c1.manifest import Manifest
 
@@ -46,18 +47,30 @@ def test_requirement_name(req: str, name: str) -> None:
     assert requirement_name(req) == name
 
 
-def test_essentials_block_from_template() -> None:
-    without, names = essentials_block(TEMPLATE.read_text())
-    assert names == {
-        "marimo",
-        "matplotlib",
-        "numpy",
-        "pandas",
-        "seaborn",
-        "sklearn",
-        "wigglystuff",
-    }
-    assert "import numpy" not in without and "with app.setup:" in without
+def test_split_imports_from_template() -> None:
+    own, essentials = split_imports(TEMPLATE.read_text())
+    assert essentials == {
+        "marimo", "matplotlib", "numpy", "pandas", "seaborn", "sklearn", "wigglystuff"
+    }  # fmt: skip
+    assert own == {"marimo"}  # the module-level `import marimo`
+
+
+def test_converted_notebook_keeps_its_own_imports(tmp_path: Path) -> None:
+    nb = tmp_path / "tp.py"
+    nb.write_text(
+        "import marimo\n\napp = marimo.App()\n\n\n@app.cell\ndef _():\n"
+        "    import pandas as pd\n    import prince\n"
+        "    from skfda.representation.basis import FourierBasis\n    return\n"
+    )
+    assert inject_essentials(nb, TEMPLATE.read_text())[-1].startswith(
+        "from wigglystuff"
+    )
+    text = nb.read_text()
+    assert text.index("with app.setup:") < text.index("@app.cell")
+    assert inject_essentials(nb, TEMPLATE.read_text()) == []  # idempotent
+    own, essentials = split_imports(text)
+    assert own == {"marimo", "pandas", "prince", "skfda"}
+    assert {"wigglystuff", "sklearn"} <= essentials
 
 
 def with_cell(code: str) -> str:

@@ -9,6 +9,7 @@ Dependencies live either inline in the notebook (PEP 723, `marimo --sandbox`;
 the default) or in the project's pyproject.toml (essentials in the dev group).
 """
 
+import ast
 import os
 import re
 import shutil
@@ -57,21 +58,70 @@ def requirement_name(requirement: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def essentials_block(text: str) -> tuple[str, set[str]]:
-    """(text without the c1 essentials imports, the import names in that block)."""
-    lines = text.splitlines(keepends=True)
-    kept, names, in_block = [], set(), False
-    for line in lines:
+def split_imports(text: str) -> tuple[set[str], set[str]]:
+    """(modules imported by the notebook's own cells, modules of the c1 essentials).
+
+    Works on line numbers of the parsed code: deleting the essentials lines
+    could leave an empty `with app.setup:` block, which doesn't parse.
+    """
+    block, in_block = set(), False
+    for number, line in enumerate(text.splitlines(), start=1):
         stripped = line.strip()
         if stripped.startswith(MARKER):
             in_block = True
-            continue
-        if in_block and stripped.startswith(("import ", "from ")):
-            names |= imported_modules(stripped)
-            continue
-        in_block = False
-        kept.append(line)
-    return "".join(kept), names
+        elif in_block and stripped.startswith(("import ", "from ")):
+            block.add(number)
+        else:
+            in_block = False
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set(), set()
+    own, essentials = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            modules = imported_modules(ast.unparse(node))
+            (essentials if node.lineno in block else own).update(modules)
+    return own, essentials
+
+
+def essential_imports(template: str) -> list[str]:
+    """The import lines of the template's c1 essentials block."""
+    lines, in_block = [], False
+    for line in template.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(MARKER):
+            in_block = True
+        elif in_block and stripped.startswith(("import ", "from ")):
+            lines.append(stripped)
+        elif in_block:
+            break
+    return lines
+
+
+def inject_essentials(nb: Path, template: str) -> list[str]:
+    """Put the essentials in the notebook's setup cell (its first cell).
+
+    No deduplication: if a cell imports one of them too, marimo reports the
+    name as defined twice and the user deletes one of the imports.
+    """
+    text = nb.read_text(encoding="utf-8")
+    lines = essential_imports(template)
+    if MARKER in text or not lines:
+        return []
+    block = [f"    {MARKER}. Unused ones are removed from the submitted copy."]
+    block += [f"    {line}" for line in lines]
+    setup = re.search(r"^with app\.setup.*:\n", text, re.MULTILINE)
+    if setup:  # existing setup cell: prepend to it
+        new = text[: setup.end()] + "\n".join(block) + "\n" + text[setup.end() :]
+    else:
+        app = re.search(r"^app = marimo\.App\(.*\)\n", text, re.MULTILINE)
+        if not app:
+            return []
+        cell = "\n\nwith app.setup:\n" + "\n".join(block) + "\n"
+        new = text[: app.end()] + cell + text[app.end() :]
+    nb.write_text(new, encoding="utf-8")
+    return lines
 
 
 def notebooks(root: Path) -> list[Path]:
@@ -165,13 +215,17 @@ class Notebook(Feature):
                 _run(["marimo", "convert", f, "-o", str(Path(f).with_suffix(".py"))],
                      root, f"marimo convert {f}")  # fmt: skip
         found = notebooks(root)
+        template = resolve("templates/notebook.py", root).read_text(encoding="utf-8")
         if not found:
-            template = resolve("templates/notebook.py", root).read_text(
-                encoding="utf-8"
-            )
             new = root / "notebook.py"
             new.write_text(Template(template).safe_substitute(title=ctx.manifest.title))
             found = [new]
+        for nb in found:  # converted or downloaded notebooks get them too
+            added = inject_essentials(nb, template)
+            if added:
+                console.print(
+                    f"[green]✓[/] Essentials added to the setup cell of {nb.name}"
+                )
 
         has_project = (root / "pyproject.toml").exists()
         if any(inline_dependencies(nb.read_text()) is not None for nb in found):
@@ -187,8 +241,8 @@ class Notebook(Feature):
 
         for nb in found:
             text = nb.read_text(encoding="utf-8")
-            without, essentials = essentials_block(text)
-            needed = set(distributions(imported_modules(without))) | {"marimo"}
+            own, essentials = split_imports(text)
+            needed = set(distributions(own)) | {"marimo"}
             dev = set(distributions(essentials)) - needed
             if sandbox:
                 if inline_dependencies(text) is None:

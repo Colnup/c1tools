@@ -4,11 +4,32 @@ Opinionated tool for school projects: create them in the right place, build what
 
 ## Install
 
+With [uv](https://docs.astral.sh/uv/), straight from GitHub:
+
 ```bash
-make install      # uv tool install --editable .
-c1 doctor         # check pandoc, LuaLaTeX, uv, VS Code profiles... (--install on Fedora/Arch)
-c1 setup          # global gitignore for every repo under school_dir
-c1 config         # set at least `author`
+uv tool install git+https://github.com/Colnup/c1tools
+```
+
+Then:
+
+```bash
+c1 doctor --install   # pandoc, LuaLaTeX, fonts, uv, pnpm... (Fedora/Arch; plain `c1 doctor` only checks)
+c1 setup              # global gitignore for every repo under school_dir
+c1 config             # set at least `author`
+```
+
+c1 needs Python ≥ 3.12. If uv can't find one, add `--python 3.13` (or any installed version).
+
+Update with `uv tool upgrade c1`; pin a branch, tag or commit with
+`git+https://github.com/Colnup/c1tools@<ref>`. If an upgrade changes the Python version, run
+`c1 setup` again: the gitignore it links lives inside the installed package.
+
+### Development
+
+```bash
+git clone https://github.com/Colnup/c1tools && cd c1tools
+make install          # uv tool install --editable .
+uv run pytest
 ```
 
 ## Usage

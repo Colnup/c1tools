@@ -99,11 +99,21 @@ def essential_imports(template: str) -> list[str]:
     return lines
 
 
+# The cell `marimo convert` adds to every converted notebook.
+MO_CELL_RE = re.compile(
+    r"^@app\.cell(?:\(.*\))?\ndef _\(\):\n"
+    r"[ \t]*import marimo as mo\n\s*return \(mo,\)\n\n*",
+    re.MULTILINE,
+)
+
+
 def inject_essentials(nb: Path, template: str) -> list[str]:
     """Put the essentials in the notebook's setup cell (its first cell).
 
-    No deduplication: if a cell imports one of them too, marimo reports the
-    name as defined twice and the user deletes one of the imports.
+    That cell imports marimo as mo, so a cell doing only that is removed. The
+    setup cell (not a regular cell returning the names) keeps unused imports
+    visible to ruff, which prunes them on submit. Other duplicates are left:
+    marimo reports the name as defined twice and the user deletes one.
     """
     text = nb.read_text(encoding="utf-8")
     lines = essential_imports(template)
@@ -120,6 +130,8 @@ def inject_essentials(nb: Path, template: str) -> list[str]:
             return []
         cell = "\n\nwith app.setup:\n" + "\n".join(block) + "\n"
         new = text[: app.end()] + cell + text[app.end() :]
+    if any("import marimo as mo" in line for line in lines):
+        new = MO_CELL_RE.sub("", new, count=1)
     nb.write_text(new, encoding="utf-8")
     return lines
 

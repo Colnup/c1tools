@@ -118,3 +118,54 @@ def test_prune_drops_unused_inline_dependencies(tmp_path: Path) -> None:
     assert inline_dependencies((tmp_path / "out.py").read_text()) == [
         "marimo>=0.26.1", "numpy>=2.5",
     ]  # fmt: skip
+
+
+CONVERTED = """import marimo
+
+__generated_with = "0.26.1"
+app = marimo.App()
+
+
+@app.cell
+def _():
+    import marimo as mo
+
+    return (mo,)
+
+
+@app.cell
+def _():
+    import prince
+
+    return
+
+
+if __name__ == "__main__":
+    app.run()
+"""
+
+
+def test_converted_mo_cell_merged_into_setup(tmp_path: Path) -> None:
+    nb = tmp_path / "tp.py"
+    nb.write_text(CONVERTED)
+    inject_essentials(nb, TEMPLATE.read_text())
+    text = nb.read_text()
+    assert text.count("import marimo as mo") == 1
+    assert text.index("with app.setup:") < text.index("@app.cell")
+    assert "import prince" in text and text.count("@app.cell") == 1
+
+
+@pytest.mark.skipif(not shutil.which("marimo"), reason="marimo not installed")
+def test_real_conversion_has_no_duplicate_mo(tmp_path: Path) -> None:
+    import json
+
+    cell = {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": []}
+    nbjson = {"cells": [{**cell, "source": ["import prince\n", "x = 1"]}],
+              "metadata": {}, "nbformat": 4, "nbformat_minor": 5}  # fmt: skip
+    (tmp_path / "tp.ipynb").write_text(json.dumps(nbjson))
+    subprocess.run(["marimo", "convert", "tp.ipynb", "-o", "tp.py"], cwd=tmp_path,
+                   check=True, capture_output=True)  # fmt: skip
+    inject_essentials(tmp_path / "tp.py", TEMPLATE.read_text())
+    check = subprocess.run(["marimo", "check", "tp.py"], cwd=tmp_path,
+                           capture_output=True, text=True)  # fmt: skip
+    assert "multiple-definitions" not in check.stdout + check.stderr

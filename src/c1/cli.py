@@ -24,6 +24,7 @@ from .manifest import MANIFEST, Manifest, find_root
 from .pandoc import copy_user_templates
 from .project import (
     Incoming,
+    IncomingFiles,
     gather,
     next_index,
     recent_downloads,
@@ -92,7 +93,8 @@ def proj(
         )
         for f in selected
     ]
-    names = [n for item in incoming for n in item.resulting_names()]
+    files = IncomingFiles(incoming)
+    names = files.names
 
     pdfs = [n for n in names if n.lower().endswith(".pdf")]
     subject = pdfs[0] if len(pdfs) == 1 else None
@@ -107,7 +109,7 @@ def proj(
 
     if len(FEATURES) > 1:
         features = prompts.checkbox(
-            "Features:", [(f.label, f.name, f.detect(names)) for f in FEATURES.values()]
+            "Features:", [(f.label, f.name, f.detect(files)) for f in FEATURES.values()]
         )
     else:
         features = list(FEATURES)

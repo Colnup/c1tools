@@ -12,7 +12,7 @@ from ..config import Config
 from ..errors import C1Error
 from ..manifest import Manifest
 from ..pandoc import resolve
-from ..project import slugify
+from ..project import IncomingFiles, slugify
 
 
 @dataclass
@@ -77,8 +77,8 @@ class Feature:
     label: str = ""
     code: bool = False  # a code stack: opens in VS Code, produces a source archive
 
-    def detect(self, names: list[str]) -> bool:
-        """Should this feature be pre-selected, given the incoming file names?"""
+    def detect(self, files: IncomingFiles) -> bool:
+        """Should this feature be pre-selected, given the incoming files?"""
         return False
 
     def setup(self, ctx: Context) -> None:

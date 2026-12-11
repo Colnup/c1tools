@@ -3,6 +3,7 @@ import urllib.parse
 from pathlib import Path
 
 from ..pandoc import render_pdf
+from ..project import IncomingFiles
 from .base import Context, Feature, markdown_document
 
 
@@ -16,7 +17,7 @@ class Report(Feature):
     name = "report"
     label = "Report / notes (Markdown → PDF)"
 
-    def detect(self, names: list[str]) -> bool:
+    def detect(self, files: IncomingFiles) -> bool:
         return True
 
     def setup(self, ctx: Context) -> None:

@@ -1,0 +1,261 @@
+"""marimo notebooks: convert Jupyter notebooks, edit, export pruned submissions.
+
+While working, the notebook imports a set of essentials (setup cell of the
+template). On submit, a copy goes to dist/ with unused imports removed (ruff
+F401) and their inline dependencies dropped, then is exported to .ipynb (with
+outputs), .html and .pdf.
+
+Dependencies live either inline in the notebook (PEP 723, `marimo --sandbox`;
+the default) or in the project's pyproject.toml (essentials in the dev group).
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import tomllib
+from pathlib import Path
+from string import Template
+
+from rich.console import Console
+
+from .. import prompts
+from ..archive import project_files
+from ..errors import C1Error
+from ..pandoc import resolve
+from ..project import IncomingFiles
+from .base import Context, Feature
+from .python import (
+    distributions,
+    imported_modules,
+    is_marimo_notebook,
+    is_marimo_source,
+)
+
+console = Console()
+MARKER = "# c1: essentials"
+HEADER_RE = re.compile(r"^# /// script\n(.*?)^# ///$\n?", re.MULTILINE | re.DOTALL)
+NEW_HEADER = '# /// script\n# requires-python = ">=3.12"\n# dependencies = []\n# ///\n'
+
+
+# ------------------------------------------------------------------ source helpers
+
+
+def inline_dependencies(text: str) -> list[str] | None:
+    """Dependencies of the PEP 723 block, or None if there is no block."""
+    match = HEADER_RE.search(text)
+    if not match:
+        return None
+    toml = "".join(line.removeprefix("# ").removeprefix("#") + "\n"
+                   for line in match.group(1).splitlines())  # fmt: skip
+    return tomllib.loads(toml).get("dependencies", [])
+
+
+def requirement_name(requirement: str) -> str:
+    name = re.split(r"[\s<>=!~;\[@]", requirement, maxsplit=1)[0]
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def essentials_block(text: str) -> tuple[str, set[str]]:
+    """(text without the c1 essentials imports, the import names in that block)."""
+    lines = text.splitlines(keepends=True)
+    kept, names, in_block = [], set(), False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith(MARKER):
+            in_block = True
+            continue
+        if in_block and stripped.startswith(("import ", "from ")):
+            names |= imported_modules(stripped)
+            continue
+        in_block = False
+        kept.append(line)
+    return "".join(kept), names
+
+
+def notebooks(root: Path) -> list[Path]:
+    return [
+        root / f
+        for f in project_files(root)
+        if f.endswith(".py")
+        and not f.startswith("dist/")
+        and is_marimo_notebook(root / f)
+    ]
+
+
+def _run(cmd: list[str], cwd: Path, what: str, echo: bool = True) -> None:
+    if echo:
+        console.print(f"[dim]$ {' '.join(cmd)}[/]")
+    result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    if result.returncode != 0:
+        tail = "\n".join((result.stderr or result.stdout).strip().splitlines()[-15:])
+        raise C1Error(f"{what} failed ($ {' '.join(cmd)}):\n{tail}")
+
+
+# ------------------------------------------------------------------ pruning
+
+
+def prune(source: Path, out: Path) -> list[str]:
+    """Write `source` to `out` without c1's marker and unused imports.
+
+    Returns the inline dependencies that were dropped (sandbox notebooks only).
+    """
+    text = "".join(
+        line for line in source.read_text(encoding="utf-8").splitlines(keepends=True)
+        if not line.strip().startswith(MARKER)
+    )  # fmt: skip
+    out.write_text(text, encoding="utf-8")
+    if not shutil.which("ruff"):
+        raise C1Error("ruff is not installed. Run `c1 doctor --install`.")
+    subprocess.run(
+        [
+            "ruff",
+            "check",
+            "--isolated",
+            "--quiet",
+            "--select",
+            "F401",
+            "--fix",
+            str(out),
+        ],
+        capture_output=True,
+    )  # ruff exits 1 when unfixable issues remain: not an error here
+    pruned = out.read_text(encoding="utf-8")
+    declared = inline_dependencies(pruned)
+    if not declared:
+        return []
+    still_used = {requirement_name(d) for d in distributions(imported_modules(pruned))}
+    still_used.add("marimo")
+    unused = [d for d in declared if requirement_name(d) not in still_used]
+    if unused:
+        names = [requirement_name(d) for d in unused]
+        _run(["uv", "remove", "--quiet", "--script", str(out), *names], out.parent,
+             "uv remove --script", echo=False)  # fmt: skip
+    return unused
+
+
+# ------------------------------------------------------------------ feature
+
+
+class Notebook(Feature):
+    name = "notebook"
+    label = "Notebook (marimo)"
+
+    def detect(self, files: IncomingFiles) -> bool:
+        return any(
+            n.endswith(".ipynb")
+            or (n.endswith(".py") and is_marimo_source(files.read_text(n)))
+            for n in files.names
+        )
+
+    def setup(self, ctx: Context) -> None:
+        root = ctx.root
+        for f in project_files(root):
+            ipynb = root / f
+            if f.endswith(".ipynb") and not ipynb.with_suffix(".py").exists():
+                _run(["marimo", "convert", f, "-o", str(Path(f).with_suffix(".py"))],
+                     root, f"marimo convert {f}")  # fmt: skip
+        found = notebooks(root)
+        if not found:
+            template = resolve("templates/notebook.py", root).read_text(
+                encoding="utf-8"
+            )
+            new = root / "notebook.py"
+            new.write_text(Template(template).safe_substitute(title=ctx.manifest.title))
+            found = [new]
+
+        has_project = (root / "pyproject.toml").exists()
+        if any(inline_dependencies(nb.read_text()) is not None for nb in found):
+            sandbox = True
+        elif has_project:
+            sandbox = False
+        else:
+            sandbox = prompts.select(
+                "Where should the notebook dependencies live?",
+                [("In the notebook (marimo --sandbox, self-contained)", True),
+                 ("In a project venv (pyproject.toml)", False)],
+            )  # fmt: skip
+
+        for nb in found:
+            text = nb.read_text(encoding="utf-8")
+            without, essentials = essentials_block(text)
+            needed = set(distributions(imported_modules(without))) | {"marimo"}
+            dev = set(distributions(essentials)) - needed
+            if sandbox:
+                if inline_dependencies(text) is None:
+                    nb.write_text(NEW_HEADER + text, encoding="utf-8")
+                declared = {
+                    requirement_name(d) for d in inline_dependencies(nb.read_text())
+                }
+                missing = sorted(
+                    d for d in needed | dev if requirement_name(d) not in declared
+                )
+                if missing:
+                    cmd = ["uv", "add", "--quiet", "--script", nb.name, *missing]
+                    _run(cmd, nb.parent, "uv add --script")
+            else:
+                if not (root / "pyproject.toml").exists():
+                    _run(["uv", "init", "--bare", "--no-workspace", "--vcs", "none"],
+                         root, "uv init")  # fmt: skip
+                _run(["uv", "add", "--quiet", *sorted(needed)], root, "uv add")
+                if dev:
+                    _run(
+                        ["uv", "add", "--quiet", "--dev", *sorted(dev)],
+                        root,
+                        "uv add --dev",
+                    )
+
+    def archive_exclude(self, ctx: Context) -> list[str]:
+        """Notebooks are delivered (pruned) in dist/, with their source .ipynb."""
+        excluded = []
+        for nb in notebooks(ctx.root):
+            rel = nb.relative_to(ctx.root)
+            excluded += [str(rel), str(rel.with_suffix(".ipynb"))]
+        return excluded
+
+    def build(self, ctx: Context) -> list[Path]:
+        outputs = []
+        for nb in notebooks(ctx.root):
+            pruned = ctx.dist / nb.name
+            prune(nb, pruned)
+            outputs.append(pruned)
+            sandbox = inline_dependencies(pruned.read_text()) is not None
+            marimo = ["marimo"] if sandbox else ["uv", "run", "marimo"]
+            flags = ["--sandbox"] if sandbox else []
+            for fmt, extra in [
+                ("ipynb", ["--include-outputs"]),
+                ("html", []),
+                ("pdf", []),
+            ]:
+                out = pruned.with_suffix(f".{fmt}")
+                with console.status(f"Exporting {nb.name} to {fmt}..."):
+                    cmd = [*marimo, "export", fmt, str(pruned), "-o", str(out)]
+                    _run(
+                        cmd + extra + flags,
+                        ctx.root,
+                        f"marimo export {fmt}",
+                        echo=False,
+                    )
+                outputs.append(out)
+        shutil.rmtree(ctx.dist / "__marimo__", ignore_errors=True)  # export cache
+        return outputs
+
+    def open(self, ctx: Context) -> bool:
+        found = notebooks(ctx.root)
+        if not found:
+            return False
+        nb = found[0]
+        if len(found) > 1:
+            nb = prompts.select(
+                "Which notebook?", [(str(n.relative_to(ctx.root)), n) for n in found]
+            )
+        sandbox = inline_dependencies(nb.read_text()) is not None
+        cmd = (
+            ["marimo", "edit", "--sandbox", "uv"]
+            if sandbox
+            else ["uv", "run", "marimo", "edit"]
+        )
+        cmd.append(str(nb.relative_to(ctx.root)))
+        console.print(f"[dim]$ {' '.join(cmd)}  (Ctrl-C to stop)[/]")
+        os.chdir(ctx.root)
+        os.execvp(cmd[0], cmd)

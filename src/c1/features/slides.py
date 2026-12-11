@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..errors import C1Error
 from ..pandoc import DATA, render_slides
+from ..project import IncomingFiles
 from .base import Context, Feature, markdown_document
 
 SLIDES_DIR = "slides"
@@ -43,8 +44,8 @@ class Slides(Feature):
     name = "slides"
     label = "Slides (reveal.js)"
 
-    def detect(self, names: list[str]) -> bool:
-        return any(Path(n).parts[0] == SLIDES_DIR for n in names if "/" in n)
+    def detect(self, files: IncomingFiles) -> bool:
+        return any(Path(n).parts[0] == SLIDES_DIR for n in files.names if "/" in n)
 
     def setup(self, ctx: Context) -> None:
         slides = ctx.root / SLIDES_DIR

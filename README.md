@@ -32,6 +32,10 @@ Add `-y` to any command to accept every default.
 
 Obsidian callouts (`> [!note] Title`) work in every Markdown build.
 
+Notebooks are marimo files. Jupyter notebooks are converted on `c1 proj`/`c1 add notebook`.
+The template imports the usual scientific stack; `c1 submit` exports a copy without the
+unused imports (and their dependencies) as `.py`, `.ipynb` (with outputs), `.html` and `.pdf`.
+
 ## Notes
 
 This software is provided as-is. I have not yet decided to publish it with a FOSS license. Forks are for now tolerated as long as you don't use it for commercial purposes.

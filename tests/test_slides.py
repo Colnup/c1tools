@@ -1,4 +1,5 @@
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from c1.config import Config
 from c1.errors import C1Error
 from c1.features import FEATURES, Context
 from c1.manifest import Manifest
+from c1.project import Incoming, IncomingFiles
 
 
 @pytest.fixture
@@ -42,9 +44,16 @@ def test_slides_kept_out_of_source_archive(ctx: Context) -> None:
     assert source_files(ctx) == ["main.py"]
 
 
-def test_detect() -> None:
-    assert FEATURES["slides"].detect(["slides/slides.md", "main.py"])
-    assert not FEATURES["slides"].detect(["slides.pdf", "main.py"])
+def test_detect(tmp_path: Path) -> None:
+    zpath = tmp_path / "starter.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("x/slides/slides.md", "# s")
+        zf.writestr("x/main.py", "")
+    assert FEATURES["slides"].detect(IncomingFiles([Incoming(zpath, extract=True)]))
+    (tmp_path / "slides.pdf").write_text("")
+    assert not FEATURES["slides"].detect(
+        IncomingFiles([Incoming(tmp_path / "slides.pdf")])
+    )
 
 
 def test_build_pdf_uses_system_chromium(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001

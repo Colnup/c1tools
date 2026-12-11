@@ -76,6 +76,34 @@ class Incoming:
             return [rel for _, rel in _zip_members(self.source)]
         return [self.source.name]
 
+    def read_text(self, name: str, limit: int = 1 << 20) -> str:
+        """Start of one resulting file, read in place (empty if unreadable)."""
+        try:
+            if not self.extract:
+                with self.source.open("rb") as fh:
+                    return fh.read(limit).decode("utf-8", "replace")
+            for info, rel in _zip_members(self.source):
+                if rel == name:
+                    with zipfile.ZipFile(self.source) as zf, zf.open(info) as fh:
+                        return fh.read(limit).decode("utf-8", "replace")
+        except (OSError, zipfile.BadZipFile):
+            pass
+        return ""
+
+
+class IncomingFiles:
+    """What a new project will contain, readable before anything is moved."""
+
+    def __init__(self, items: list[Incoming]) -> None:
+        self._owner = {n: item for item in items for n in item.resulting_names()}
+
+    @property
+    def names(self) -> list[str]:
+        return list(self._owner)
+
+    def read_text(self, name: str) -> str:
+        return self._owner[name].read_text(name)
+
 
 def gather(items: list[Incoming], dest: Path) -> list[Path]:
     """Move (or extract then delete) each item into `dest`. Never overwrites."""

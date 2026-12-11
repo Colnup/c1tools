@@ -20,6 +20,7 @@ OVERRIDABLE = [
     "callouts.css",
     "templates/report.md",
     "templates/slides.md",
+    "templates/notebook.py",
 ]
 
 

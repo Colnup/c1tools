@@ -12,18 +12,21 @@ from .. import prompts
 from ..archive import project_files
 from ..errors import C1Error
 from ..pandoc import DATA
-from ..project import slugify
+from ..project import IncomingFiles, slugify
 from .base import Context, Feature, open_in_vscode
 
 console = Console()
 
 
+def is_marimo_source(text: str) -> bool:
+    return "import marimo" in text and "marimo.App(" in text
+
+
 def is_marimo_notebook(path: Path) -> bool:
     try:
-        text = path.read_text(encoding="utf-8")
+        return is_marimo_source(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         return False
-    return "import marimo" in text and "marimo.App(" in text
 
 
 def python_sources(root: Path) -> list[Path]:
@@ -59,16 +62,20 @@ def imported_modules(source: str) -> set[str]:
     return found
 
 
-def infer_dependencies(root: Path, sources: list[Path]) -> list[str]:
-    """Third-party distributions imported by `sources` (stdlib and local excluded)."""
+def distributions(imports: set[str], local: set[str] = frozenset()) -> list[str]:
+    """PyPI distributions for top-level import names (stdlib and `local` dropped)."""
     with (DATA / "import_aliases.toml").open("rb") as fh:
         aliases = tomllib.load(fh)
+    third_party = imports - set(sys.stdlib_module_names) - local - {"__future__"}
+    return sorted({aliases.get(name, name) for name in third_party}, key=str.lower)
+
+
+def infer_dependencies(root: Path, sources: list[Path]) -> list[str]:
+    """Third-party distributions imported by `sources` (stdlib and local excluded)."""
     imports: set[str] = set()
     for src in sources:
         imports |= imported_modules(src.read_text(encoding="utf-8", errors="replace"))
-    imports -= set(sys.stdlib_module_names) | local_modules(root, sources)
-    imports.discard("__future__")
-    return sorted({aliases.get(name, name) for name in imports}, key=str.lower)
+    return distributions(imports, local_modules(root, sources))
 
 
 def main_file(root: Path, sources: list[Path]) -> Path | None:
@@ -115,10 +122,11 @@ class Python(Feature):
     label = "Python (uv)"
     code = True
 
-    def detect(self, names: list[str]) -> bool:
+    def detect(self, files: IncomingFiles) -> bool:
         return any(
-            n.endswith(".py") or Path(n).name in {"requirements.txt", "pyproject.toml"}
-            for n in names
+            Path(n).name in {"requirements.txt", "pyproject.toml"}
+            or (n.endswith(".py") and not is_marimo_source(files.read_text(n)))
+            for n in files.names
         )
 
     def setup(self, ctx: Context) -> None:

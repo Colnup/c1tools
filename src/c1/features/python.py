@@ -96,6 +96,32 @@ def _uv(*args: str, cwd: Path) -> None:
         )
 
 
+def uv_add(deps: list[str], cwd: Path, *flags: str) -> list[str]:
+    """`uv add` deps; if the batch fails, add them one by one.
+
+    Returns the ones uv could not add (usually an import name that differs from
+    its PyPI name) after warning about them: never fatal.
+    """
+    if not deps:
+        return []
+
+    def add(names: list[str]) -> bool:
+        cmd = ["uv", "add", "--quiet", *flags, *names]
+        return subprocess.run(cmd, cwd=cwd, capture_output=True).returncode == 0
+
+    console.print(f"[dim]$ uv add {' '.join([*flags, *deps])}[/]")
+    if add(deps):
+        return []
+    failed = [d for d in deps if not add([d])]
+    if failed:
+        console.print(
+            f"[yellow]Not added: {', '.join(failed)}[/] (not on PyPI under that name, "
+            "or no compatible version). If the import name differs from the "
+            f"package name, run: uv add {' '.join(flags)} <package>".replace("  ", " ")
+        )
+    return failed
+
+
 class Python(Feature):
     name = "python"
     label = "Python (uv)"
@@ -128,8 +154,7 @@ class Python(Feature):
                         "Dependencies detected from imports (uv add):",
                         [(d, d, True) for d in deps],
                     )
-                    if chosen:
-                        _uv("add", *chosen, cwd=root)
+                    uv_add(chosen, root)
 
     def open(self, ctx: Context) -> bool:
         main = main_file(ctx.root, python_sources(ctx.root))

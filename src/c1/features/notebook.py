@@ -26,6 +26,7 @@ from ..pandoc import resolve
 from ..project import IncomingFiles
 from .base import Context, Feature
 from .python import (
+    uv_add,
     distributions,
     imported_modules,
     is_marimo_notebook,
@@ -134,6 +135,14 @@ def prune(source: Path, out: Path) -> list[str]:
     return unused
 
 
+def confirm_dependencies(nb: Path, deps: list[str]) -> list[str]:
+    if not deps:
+        return []
+    return prompts.checkbox(
+        f"Dependencies of {nb.name} (from its imports):", [(d, d, True) for d in deps]
+    )
+
+
 # ------------------------------------------------------------------ feature
 
 
@@ -190,20 +199,16 @@ class Notebook(Feature):
                 missing = sorted(
                     d for d in needed | dev if requirement_name(d) not in declared
                 )
-                if missing:
-                    cmd = ["uv", "add", "--quiet", "--script", nb.name, *missing]
-                    _run(cmd, nb.parent, "uv add --script")
+                uv_add(
+                    confirm_dependencies(nb, missing), nb.parent, "--script", nb.name
+                )
             else:
                 if not (root / "pyproject.toml").exists():
                     _run(["uv", "init", "--bare", "--no-workspace", "--vcs", "none"],
                          root, "uv init")  # fmt: skip
-                _run(["uv", "add", "--quiet", *sorted(needed)], root, "uv add")
-                if dev:
-                    _run(
-                        ["uv", "add", "--quiet", "--dev", *sorted(dev)],
-                        root,
-                        "uv add --dev",
-                    )
+                chosen = confirm_dependencies(nb, sorted(needed | dev))
+                uv_add([d for d in chosen if d not in dev], root)
+                uv_add([d for d in chosen if d in dev], root, "--dev")
 
     def archive_exclude(self, ctx: Context) -> list[str]:
         """Notebooks are delivered (pruned) in dist/, with their source .ipynb."""

@@ -149,8 +149,13 @@ def proj(
     manifest = Manifest(category, index, title, features, authors, report, subject)
     manifest.save(root)
     ctx = Context(root, manifest, config)
+    failed = []
     for feature in features:
-        FEATURES[feature].setup(ctx)
+        try:
+            FEATURES[feature].setup(ctx)
+        except C1Error as e:  # keep the project: the feature can be redone
+            console.print(f"[red]✗[/] {feature}: {e}")
+            failed.append(feature)
     if any(FEATURES[f].code for f in features):
         setup_remote(ctx)
     update_lesson_index(lesson)
@@ -158,6 +163,8 @@ def proj(
         save_state({**load_state(), "last_coauthors": authors[1:]})
 
     console.print(f"[green]✓[/] Created {root}\n  cd {name}")
+    for feature in failed:
+        console.print(f"  then fix the error above and run: c1 add {feature}")
     if open_:
         _open(ctx)
 

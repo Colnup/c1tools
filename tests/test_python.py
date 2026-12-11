@@ -52,3 +52,33 @@ def test_open_in_vscode_args(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN0
         ["code", "--profile", "python", str(tmp_path)]
         + [str(tmp_path / f) for f in ["sujet.pdf", "r.md", "main.py"]]
     ]
+
+
+def test_uv_add_skips_unknown_packages(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    import subprocess
+
+    import c1.features.python as py
+
+    calls = []
+
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess:
+        calls.append(cmd)
+        ok = "nopkg-xyz" not in cmd
+        return subprocess.CompletedProcess(cmd, 0 if ok else 1)
+
+    monkeypatch.setattr(py.subprocess, "run", fake_run)
+    failed = py.uv_add(["numpy", "nopkg-xyz", "pandas"], tmp_path, "--script", "nb.py")
+    assert failed == ["nopkg-xyz"]
+    assert calls[0] == [
+        "uv", "add", "--quiet", "--script", "nb.py", "numpy", "nopkg-xyz", "pandas"
+    ]  # fmt: skip
+    assert ["uv", "add", "--quiet", "--script", "nb.py", "pandas"] in calls
+    assert py.uv_add([], tmp_path) == []
+
+
+def test_alias_for_skfda() -> None:
+    from c1.features.python import distributions
+
+    assert distributions({"skfda", "prince", "statsmodels"}) == [
+        "prince", "scikit-fda", "statsmodels"
+    ]  # fmt: skip

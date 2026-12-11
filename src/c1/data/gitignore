@@ -1,0 +1,53 @@
+# c1 global gitignore: applies to every repository under `school_dir`
+# (through ~/.config/c1/gitconfig, see `c1 setup`). Also used for source archives.
+
+# c1
+dist/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+__marimo__/
+*.egg-info/
+
+# JavaScript
+node_modules/
+.pnpm-store/
+.next/
+.nuxt/
+.cache/
+coverage/
+
+# Java
+*.class
+target/
+.gradle/
+build/
+out/
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+
+# Editors / OS
+.vscode/
+.idea/
+.obsidian/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.*

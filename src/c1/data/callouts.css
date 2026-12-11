@@ -1,0 +1,12 @@
+/* Obsidian-style callouts (HTML / reveal.js). Override: ~/.config/c1/templates/callouts.css */
+.callout { --c: 8, 109, 221; margin: 1em 0; padding: 0.6em 0.9em;
+  border-left: 4px solid rgb(var(--c)); background: rgba(var(--c), 0.08); border-radius: 4px; text-align: left; }
+.callout-title { font-weight: bold; color: rgb(var(--c)); }
+.callout-content > :first-child { margin-top: 0.3em; }
+.callout-content > :last-child { margin-bottom: 0; }
+.callout-abstract, .callout-tip { --c: 0, 163, 181; }
+.callout-success { --c: 8, 160, 75; }
+.callout-question, .callout-warning { --c: 224, 138, 0; }
+.callout-failure, .callout-danger, .callout-bug { --c: 214, 45, 45; }
+.callout-example { --c: 120, 82, 238; }
+.callout-quote { --c: 107, 107, 107; }

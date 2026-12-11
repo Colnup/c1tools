@@ -1,0 +1,9 @@
+# Slides: the real work is done by c1 (same build as `c1 submit`).
+
+# Build the HTML and open it in the browser
+present:
+    c1 present
+
+# Build ../dist/slides.html and ../dist/slides.pdf
+build:
+    c1 build slides

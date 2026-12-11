@@ -1,0 +1,77 @@
+# External tools checked by `c1 doctor` and installed by `c1 doctor --install`.
+# bin: executables that must be on PATH; any_bin: at least one of them;
+# kpse: TeX files that must be found; fonts: fontconfig families that must exist.
+# fedora / arch: system packages. uv_tool: installed with `uv tool install`.
+# Table order = install order.
+
+[git]
+bin = ["git"]
+needed_for = "every project"
+fedora = ["git"]
+arch = ["git"]
+
+[pandoc]
+bin = ["pandoc"]
+needed_for = "report PDF, slides"
+fedora = ["pandoc-cli"]
+arch = ["pandoc-cli"]
+
+[lualatex]
+bin = ["lualatex", "kpsewhich"]
+kpse = ["tcolorbox.sty", "titlesec.sty", "fontspec.sty", "french.ldf"]
+needed_for = "report PDF"
+fedora = ["texlive-scheme-medium", "texlive-luatex", "texlive-fontspec", "texlive-tcolorbox", "texlive-titlesec", "texlive-babel-french"]
+arch = ["texlive-basic", "texlive-latex", "texlive-latexrecommended", "texlive-latexextra", "texlive-luatex", "texlive-fontsrecommended", "texlive-langfrench"]
+
+[fonts]
+bin = ["fc-list"]
+fonts = ["Latin Modern Roman", "Noto Sans Math", "Noto Sans Symbols 2"]
+needed_for = "report PDF (symbols fallback)"
+fedora = ["texlive-lm", "google-noto-sans-math-fonts", "google-noto-sans-symbols-2-fonts"]
+arch = ["texlive-basic", "noto-fonts"]
+
+[uv]
+bin = ["uv"]
+needed_for = "python, notebook"
+fedora = ["uv"]
+arch = ["uv"]
+
+[just]
+bin = ["just"]
+needed_for = "slides"
+fedora = ["just"]
+arch = ["just"]
+
+[node]
+bin = ["node"]
+needed_for = "js, slides PDF"
+fedora = ["nodejs"]
+arch = ["nodejs"]
+
+[pnpm]
+bin = ["pnpm"]
+needed_for = "js, slides PDF"
+fedora = ["pnpm"]
+arch = ["pnpm"]
+
+[chromium]
+any_bin = ["chromium-browser", "chromium", "google-chrome-stable", "google-chrome"]
+needed_for = "slides PDF (decktape)"
+fedora = ["chromium"]
+arch = ["chromium"]
+
+[marimo]
+bin = ["marimo"]
+needed_for = "notebook"
+uv_tool = "marimo"
+
+[ruff]
+bin = ["ruff"]
+needed_for = "notebook submission"
+uv_tool = "ruff"
+
+[code]
+bin = ["code"]
+needed_for = "opening code projects"
+fedora_vscode_repo = true
+arch_aur = "visual-studio-code-bin"

@@ -1,0 +1,36 @@
+% c1 LaTeX header (LuaLaTeX). Override: ~/.config/c1/templates/header.tex
+% (`c1 config --templates` copies this file there) or <project>/.c1/header.tex
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable}
+\usepackage{titlesec}
+\newcommand{\sectionbreak}{\clearpage}
+\newcommand{\subsectionbreak}{\clearpage}
+
+% ---------------------------------------------------------------- callouts
+% One colour per callout type; used by the c1callout environment below.
+\definecolor{calloutnote}{HTML}{086DDD}
+\definecolor{calloutabstract}{HTML}{00A3B5}
+\definecolor{calloutinfo}{HTML}{086DDD}
+\definecolor{callouttodo}{HTML}{086DDD}
+\definecolor{callouttip}{HTML}{00A3B5}
+\definecolor{calloutsuccess}{HTML}{08A04B}
+\definecolor{calloutquestion}{HTML}{E08A00}
+\definecolor{calloutwarning}{HTML}{E08A00}
+\definecolor{calloutfailure}{HTML}{D62D2D}
+\definecolor{calloutdanger}{HTML}{D62D2D}
+\definecolor{calloutbug}{HTML}{D62D2D}
+\definecolor{calloutexample}{HTML}{7852EE}
+\definecolor{calloutquote}{HTML}{6B6B6B}
+
+% #1 = type (colour suffix), #2 = title
+\newtcolorbox{c1callout}[2]{
+  breakable, sharp corners,
+  boxrule=0pt, leftrule=3pt,
+  colframe=callout#1,
+  colback=callout#1!6!white,
+  colbacktitle=callout#1!14!white,
+  coltitle=callout#1!75!black,
+  fonttitle=\bfseries,
+  title={#2},
+  before skip=1em, after skip=1em,
+}

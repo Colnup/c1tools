@@ -1,0 +1,17 @@
+# Pandoc defaults for c1 reports. Override: ~/.config/c1/templates/metadata.yaml
+lang: fr-FR
+papersize: a4
+geometry: margin=2.5cm
+fontsize: 11pt
+colorlinks: true
+# Latin Modern lacks many symbols (≤, ∈, ℕ, ✓...): LuaLaTeX would silently drop
+# them, so these fonts fill the gaps (pandoc applies fallbacks only when
+# mainfont is set). A fallback font that isn't installed is a fatal error:
+# `c1 doctor` checks them.
+mainfont: Latin Modern Roman
+mainfontfallback:
+  - "Noto Sans Math:"
+  - "Noto Sans Symbols 2:"
+  # Emoji (monochrome; colour emoji don't work in LuaLaTeX). Fedora:
+  # gdouros-symbola-fonts, Arch: ttf-symbola (AUR).
+  # - "Symbola:"

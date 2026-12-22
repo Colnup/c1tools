@@ -8,6 +8,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .archive import project_files
 from .manifest import MANIFEST, Manifest
 
 INDEX_BEGIN = "<!-- c1:begin -->"
@@ -103,6 +104,36 @@ class IncomingFiles:
 
     def read_text(self, name: str) -> str:
         return self._owner[name].read_text(name)
+
+
+class ExistingFiles:
+    """The files of an existing folder, with the same interface as IncomingFiles."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._names = project_files(root)
+
+    @property
+    def names(self) -> list[str]:
+        return self._names
+
+    def read_text(self, name: str, limit: int = 1 << 20) -> str:
+        try:
+            with (self.root / name).open("rb") as fh:
+                return fh.read(limit).decode("utf-8", "replace")
+        except OSError:
+            return ""
+
+
+_PROJECT_NAME_RE = re.compile(r"^([a-z]+)[\s_-]*(\d+)$", re.IGNORECASE)
+
+
+def parse_project_name(name: str) -> tuple[str, int | None]:
+    """('tp', 3) for 'TP_03', ('projet', None) for 'Projet', ('', None) otherwise."""
+    name = name.strip()
+    if m := _PROJECT_NAME_RE.match(name):
+        return m.group(1).lower(), int(m.group(2))
+    return (name.lower() if name.isascii() and name.isalpha() else ""), None
 
 
 def gather(items: list[Incoming], dest: Path) -> list[Path]:

@@ -256,3 +256,94 @@ def test_report_pdf_has_no_missing_glyphs(tmp_path: Path) -> None:
         cwd=tmp_path, capture_output=True, text=True, check=True,
     ).stderr  # fmt: skip
     assert "Missing character" not in log
+
+
+def test_parse_project_name() -> None:
+    from c1.project import parse_project_name
+
+    assert parse_project_name("tp03") == ("tp", 3)
+    assert parse_project_name("TP 3") == ("tp", 3)
+    assert parse_project_name("td_12") == ("td", 12)
+    assert parse_project_name("Projet") == ("projet", None)
+    assert parse_project_name("my project v2") == ("", None)
+
+
+def test_existing_files_follow_gitignore(tmp_path: Path) -> None:
+    from c1.project import ExistingFiles
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    for f in ["main.py", ".venv/lib/x.py", "secret.txt", "sub/a.c"]:
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    (tmp_path / ".gitignore").write_text("secret.txt\n")
+    files = ExistingFiles(tmp_path)
+    assert files.names == [".gitignore", "main.py", "sub/a.c"]
+    assert files.read_text("main.py") == "x"
+
+
+def test_set_frontmatter_merges(tmp_path: Path) -> None:
+    import datetime
+
+    from c1.features.base import set_frontmatter
+
+    md = tmp_path / "n.md"
+    md.write_text("---\ntitle: Old\ndate: 2025-01-01\ntags: [a]\n---\n\n# Body\n")
+    set_frontmatter(md, {"title": "New", "author": ["Me"], "date": "x"}, ("date",))
+    front = yaml.safe_load(md.read_text().split("---")[1])
+    assert front == {
+        "title": "New", "author": ["Me"], "date": datetime.date(2025, 1, 1),
+        "tags": ["a"],
+    }  # fmt: skip
+    assert md.read_text().endswith("---\n\n# Body\n")
+    plain = tmp_path / "p.md"
+    plain.write_text("# Just text\n")
+    set_frontmatter(plain, {"title": "T"})
+    assert plain.read_text() == "---\ntitle: T\n---\n\n# Just text\n"
+
+
+def test_init_adopts_existing_folder(tmp_path: Path) -> None:
+    school = tmp_path / "School"
+    folder = school / "01_ALGO" / "TP 3"
+    folder.mkdir(parents=True)
+    (folder / "Graph search.pdf").write_text("%PDF")
+    (folder / "notes.md").write_text("# Notes\n")
+    (folder / "todo.md").write_text("---\ntitle: Things\ntags: [x]\n---\n- a\n")
+    (folder / "README.md").write_text("# Readme\n")
+    cfg_dir = tmp_path / "cfg" / "c1"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "config.yaml").write_text(
+        yaml.safe_dump({"author": "Me", "username": "me", "school_dir": str(school)})
+    )
+    env = {
+        **os.environ,
+        "XDG_CONFIG_HOME": str(tmp_path / "cfg"),
+        "XDG_STATE_HOME": str(tmp_path / "st"),
+        "PWD": str(folder),
+    }
+    r = subprocess.run(
+        [sys.executable, "-m", "c1.cli", "-y", "init", "--no-open"],
+        cwd=folder, env=env, capture_output=True, text=True,
+    )  # fmt: skip
+    assert r.returncode == 0, r.stdout + r.stderr
+    root = school / "01_ALGO" / "tp03"
+    assert not folder.exists() and (root / ".git").is_dir()
+    m = Manifest.load(root)
+    assert (m.name, m.title, m.features) == ("tp03", "Graph search", ["report"])
+    assert (m.report, m.subject_pdf) == ("notes.md", "Graph search.pdf")
+    report = yaml.safe_load((root / "notes.md").read_text().split("---")[1])
+    assert report["title"] == "Graph search" and report["author"] == ["Me"]
+    assert report["sujet"] == "[[Graph search.pdf]]"
+    assert (root / "notes.md").read_text().endswith("---\n\n# Notes\n")
+    todo = yaml.safe_load((root / "todo.md").read_text().split("---")[1])
+    assert (todo["title"], todo["author"], todo["tags"]) == ("Things", ["Me"], ["x"])
+    assert "sujet" not in todo
+    assert (root / "README.md").read_text() == "# Readme\n"
+    index = (root.parent / "index.md").read_text()
+    assert "[[tp03/notes|TP03 — Graph search]]" in index
+    assert "cd ../tp03" in r.stdout
+
+    r = subprocess.run(
+        [sys.executable, "-m", "c1.cli", "-y", "init", "--no-open"],
+        cwd=root, env=env, capture_output=True, text=True,
+    )  # fmt: skip
+    assert r.returncode == 1 and "already a c1 project" in r.stdout

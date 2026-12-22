@@ -1,6 +1,7 @@
 """c1: create school projects in the right place, and build what you submit."""
 
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -11,6 +12,7 @@ from .ui import console, parallel, status
 from . import archive, gitsetup, prompts
 from .config import (
     CONFIG_FILE,
+    Config,
     load_config,
     load_state,
     render_default_config,
@@ -19,15 +21,19 @@ from .config import (
 from .doctor import doctor as run_doctor
 from .errors import C1Error
 from .features import FEATURES, Context
+from .features.base import frontmatter, set_frontmatter
+from .features.report import report_extra
 from .features.slides import build_html
 from .manifest import MANIFEST, Manifest, find_root
 from .pandoc import copy_user_templates
 from .remote import setup_remote
 from .project import (
+    ExistingFiles,
     Incoming,
     IncomingFiles,
     gather,
     next_index,
+    parse_project_name,
     recent_downloads,
     slugify,
     title_from_filename,
@@ -53,6 +59,76 @@ def _open(ctx: Context) -> None:
     for name, feature in FEATURES.items():
         if name in ctx.manifest.features and feature.open(ctx):
             return
+
+
+def _ask_subject(names: list[str]) -> str | None:
+    pdfs = [n for n in names if n.lower().endswith(".pdf")]
+    if len(pdfs) <= 1:
+        return pdfs[0] if pdfs else None
+    return (
+        prompts.select(
+            "Multiple PDFs were detected. Which one is the subject (report base)?",
+            [(p, p) for p in pdfs] + [("None", "")],
+        )
+        or None
+    )
+
+
+def _ask_features(files: IncomingFiles | ExistingFiles) -> list[str]:
+    if len(FEATURES) == 1:
+        return list(FEATURES)
+    return prompts.checkbox(
+        "Features:", [(f.label, f.name, f.detect(files)) for f in FEATURES.values()]
+    )
+
+
+def _ask_authors(config: Config) -> list[str]:
+    authors = [config.author]
+    if prompts.select("Authors:", [("Just me", False), ("Group project", True)]):
+        state = load_state()
+        raw = prompts.text(
+            "Co-authors (comma separated):", ", ".join(state.get("last_coauthors", []))
+        )
+        authors += [a.strip() for a in raw.split(",") if a.strip()]
+    return authors
+
+
+def _summary(manifest: Manifest, files: str) -> None:
+    m = manifest
+    subject = f", subject: {m.subject_pdf}" if m.subject_pdf else ""
+    console.print(
+        f"\n  [bold]{m.name}[/]  {m.title}\n"
+        f"  features: {', '.join(m.features) or 'none'}\n"
+        f"  authors:  {', '.join(m.authors)}\n"
+        f"  files:    {files}{subject}"
+    )
+
+
+def _finish(ctx: Context, lesson_index: bool, open_: bool) -> None:
+    """Set up every feature of a freshly written manifest, then the lesson index."""
+    m = ctx.manifest
+    failed = []
+    for feature in m.features:
+        try:
+            FEATURES[feature].setup(ctx)
+        except C1Error as e:  # keep the project: the feature can be redone
+            console.print(f"[red]✗[/] {feature}: {e}")
+            failed.append(feature)
+    if any(FEATURES[f].code for f in m.features):
+        setup_remote(ctx)
+    if lesson_index:
+        update_lesson_index(ctx.root.parent)
+    if len(m.authors) > 1:
+        save_state({**load_state(), "last_coauthors": m.authors[1:]})
+
+    console.print(f"[green]✓[/] Created {ctx.root}")
+    shell_dir = os.environ.get("PWD") or os.getcwd()  # stale if `init` renamed it
+    if ctx.root != Path(shell_dir):
+        console.print(f"  cd {os.path.relpath(ctx.root, shell_dir)}")
+    for feature in failed:
+        console.print(f"  then fix the error above and run: c1 add {feature}")
+    if open_:
+        _open(ctx)
 
 
 @app.command()
@@ -94,49 +170,18 @@ def proj(
         for f in selected
     ]
     files = IncomingFiles(incoming)
-    names = files.names
-
-    pdfs = [n for n in names if n.lower().endswith(".pdf")]
-    subject = pdfs[0] if len(pdfs) == 1 else None
-    if len(pdfs) > 1:
-        subject = (
-            prompts.select(
-                "Multiple PDFs were detected. Which one is the subject (report base)?",
-                [(p, p) for p in pdfs] + [("None", "")],
-            )
-            or None
-        )
-
-    if len(FEATURES) > 1:
-        features = prompts.checkbox(
-            "Features:", [(f.label, f.name, f.detect(files)) for f in FEATURES.values()]
-        )
-    else:
-        features = list(FEATURES)
-
+    subject = _ask_subject(files.names)
+    features = _ask_features(files)
     default_title = title_from_filename(Path(subject).stem) if subject else name.upper()
     title = prompts.text("Title:", default=default_title).strip() or default_title
-
-    authors = [config.author]
-    if prompts.select("Authors:", [("Just me", False), ("Group project", True)]):
-        state = load_state()
-        raw = prompts.text(
-            "Co-authors (comma separated):", ", ".join(state.get("last_coauthors", []))
-        )
-        coauthors = [a.strip() for a in raw.split(",") if a.strip()]
-        authors += coauthors
+    authors = _ask_authors(config)
 
     report = None
     if "report" in features:
         report = f"{slugify(Path(subject).stem)}.md" if subject else f"{name}.md"
 
-    console.print(
-        f"\n  [bold]{name}[/]  {title}\n"
-        f"  features: {', '.join(features) or 'none'}\n"
-        f"  authors:  {', '.join(authors)}\n"
-        f"  files:    {len(names)} from downloads"
-        + (f", subject: {subject}" if subject else "")
-    )
+    manifest = Manifest(category, index, title, features, authors, report, subject)
+    _summary(manifest, f"{len(files.names)} from downloads")
     if not prompts.confirm("Create it?", default=True):
         raise typer.Abort()
 
@@ -145,27 +190,123 @@ def proj(
     root.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     gather(incoming, root)
-    manifest = Manifest(category, index, title, features, authors, report, subject)
+    manifest.save(root)
+    _finish(Context(root, manifest, config), lesson_index=True, open_=open_)
+
+
+_NOT_REPORTS = {"readme.md", "index.md", "changelog.md", "license.md"}
+
+
+@app.command()
+def init(
+    path: Path = typer.Argument(Path("."), help="Folder to adopt (default: here)."),
+    open_: bool = typer.Option(
+        True, "--open/--no-open", help="Open the project when done."
+    ),
+) -> None:
+    """Turn an existing folder into a c1 project, from the files already in it."""
+    config = load_config()
+    root = path.expanduser().resolve()
+    if not root.is_dir():
+        raise C1Error(f"{root} is not a directory.")
+    try:
+        existing = find_root(root)
+    except C1Error:
+        existing = None
+    if existing:
+        raise C1Error(f"{existing} is already a c1 project.")
+    console.print(f"Adopting [bold cyan]{root}[/]\n")
+
+    created_git = not (root / ".git").exists()
+    if created_git:  # removed again if the user backs out
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    try:
+        manifest, notes, rename = _ask_adoption(root, config)
+    except BaseException:
+        if created_git:
+            shutil.rmtree(root / ".git")
+        raise
+
+    # --- actions
+    if rename:
+        root = root.rename(root.parent / manifest.name)
     manifest.save(root)
     ctx = Context(root, manifest, config)
-    failed = []
-    for feature in features:
-        try:
-            FEATURES[feature].setup(ctx)
-        except C1Error as e:  # keep the project: the feature can be redone
-            console.print(f"[red]✗[/] {feature}: {e}")
-            failed.append(feature)
-    if any(FEATURES[f].code for f in features):
-        setup_remote(ctx)
-    update_lesson_index(lesson)
-    if len(authors) > 1:
-        save_state({**load_state(), "last_coauthors": authors[1:]})
+    for note in notes:
+        if note == manifest.report:
+            front = frontmatter(ctx, report_extra(ctx))
+            set_frontmatter(root / note, front, keep=("date",))
+        else:
+            front = frontmatter(ctx) | {"title": title_from_filename(Path(note).stem)}
+            set_frontmatter(root / note, front, keep=("title", "date"))
+        console.print(f"[green]✓[/] Frontmatter set in {note}")
+    in_school = root.parent.is_relative_to(config.school_path.resolve())
+    _finish(ctx, lesson_index=in_school, open_=open_)
 
-    console.print(f"[green]✓[/] Created {root}\n  cd {name}")
-    for feature in failed:
-        console.print(f"  then fix the error above and run: c1 add {feature}")
-    if open_:
-        _open(ctx)
+
+def _ask_adoption(root: Path, config: Config) -> tuple[Manifest, list[str], bool]:
+    """`init` questions: (manifest, Markdown files to set up, rename the folder?)."""
+    files = ExistingFiles(root)
+    guessed_category, guessed_index = parse_project_name(root.name)
+    category = prompts.text(
+        "Category (cm, td, tp...):", default=guessed_category
+    ).strip().lower()  # fmt: skip
+    if not category.isalpha():
+        raise C1Error("The category must be letters only, e.g. `tp`.")
+    if guessed_index is None or category != guessed_category:
+        default_index = next_index(root.parent, category)
+    else:
+        default_index = guessed_index
+    raw_index = prompts.text("Number:", default=str(default_index)).strip()
+    if not raw_index.isdigit():
+        raise C1Error(f"'{raw_index}' is not a number.")
+    index = int(raw_index)
+    name = f"{category}{index:02d}"
+
+    subject = _ask_subject([n for n in files.names if "/" not in n])
+    features = _ask_features(files)
+    default_title = (
+        title_from_filename(Path(subject).stem)
+        if subject
+        else title_from_filename(root.name)
+    )
+    title = prompts.text("Title:", default=default_title).strip() or default_title
+    authors = _ask_authors(config)
+
+    markdown = [
+        n for n in files.names
+        if "/" not in n and n.endswith(".md") and n.lower() not in _NOT_REPORTS
+    ]  # fmt: skip
+    notes = []
+    if markdown:
+        notes = prompts.checkbox(
+            "Markdown files to set up (title, authors, date frontmatter):",
+            [(n, n, True) for n in markdown],
+        )
+
+    report = None
+    if "report" in features:
+        new = f"{slugify(Path(subject).stem)}.md" if subject else f"{name}.md"
+        report = notes[0] if len(notes) == 1 else new
+        if len(notes) > 1:
+            report = prompts.select(
+                "Which one is the report (built to PDF)?",
+                [(n, n) for n in notes] + [(f"New file: {new}", new)],
+            )
+
+    rename = (
+        root.name != name
+        and not (root.parent / name).exists()
+        and prompts.confirm(f"Rename {root.name}/ to {name}/?", default=True)
+    )
+
+    manifest = Manifest(category, index, title, features, authors, report, subject)
+    _summary(manifest, f"{len(files.names)} already there")
+    if notes:
+        console.print(f"  notes:    {', '.join(notes)}")
+    if not prompts.confirm("Adopt it?", default=True):
+        raise typer.Abort()
+    return manifest, notes, rename
 
 
 @app.command()

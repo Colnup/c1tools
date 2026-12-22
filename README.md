@@ -38,6 +38,7 @@ uv run pytest
 cd ~/Documents/School/Semester_6/01_STANDARD_ALGORITHMS
 c1 proj tp        # -> tp03/: picks downloads, report markdown, index.md, git repo
 c1 submit         # -> tp03/dist/: report PDF (+ source zip if there is code)
+c1 init [path]    # adopt an existing folder (e.g. `TP 3/` -> tp03/) as a project
 c1 open           # reopen the project
 c1 add <feature>  # add a feature to an existing project
 c1 build <name>   # build one feature, e.g. `c1 build slides`
@@ -45,6 +46,11 @@ c1 present        # build the slides HTML and open it
 ```
 
 Add `-y` to any command to accept every default.
+
+`c1 init` makes the folder a git repository if it isn't one, then asks the same questions
+as `c1 proj` and detects features from the folder's own files. The Markdown files you pick
+get title/authors/date frontmatter from your answers (other keys are kept), and one of them
+can be the report. It also offers to rename the folder to `<category>NN`.
 
 ## Features
 

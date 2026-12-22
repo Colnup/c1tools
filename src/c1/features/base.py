@@ -44,18 +44,49 @@ class Context:
         )
 
 
-def markdown_document(ctx: Context, template: str, extra: dict | None = None) -> str:
-    """YAML frontmatter (title, authors, ISO date, `extra`) + a template body."""
+def frontmatter(ctx: Context, extra: dict | None = None) -> dict:
+    """Title, authors, ISO date of the project, plus `extra`."""
     m = ctx.manifest
     front = {"title": m.title, "author": m.authors, "date": datetime.date.today()}
-    front |= extra or {}
+    return front | (extra or {})
+
+
+def _dump(front: dict) -> str:
+    return f"---\n{yaml.safe_dump(front, allow_unicode=True, sort_keys=False)}---\n"
+
+
+def markdown_document(ctx: Context, template: str, extra: dict | None = None) -> str:
+    """YAML frontmatter (title, authors, ISO date, `extra`) + a template body."""
     body = Template(resolve(template, ctx.root).read_text(encoding="utf-8"))
     return (
-        "---\n"
-        + yaml.safe_dump(front, allow_unicode=True, sort_keys=False)
-        + "---\n\n"
-        + body.safe_substitute(title=m.title)
+        _dump(frontmatter(ctx, extra))
+        + "\n"
+        + body.safe_substitute(title=ctx.manifest.title)
     )
+
+
+_FRONT_RE = re.compile(r"\A---\n(.*?\n)?---[ \t]*(?:\n|\Z)", re.DOTALL)
+
+
+def set_frontmatter(path: Path, front: dict, keep: tuple[str, ...] = ()) -> None:
+    """Merge `front` into the file's YAML frontmatter (created if missing).
+
+    Keys in `keep` that the file already has are left alone; other keys of the
+    file are preserved, after those of `front`.
+    """
+    text = path.read_text(encoding="utf-8")
+    existing: dict = {}
+    if match := _FRONT_RE.match(text):
+        try:
+            loaded = yaml.safe_load(match.group(1) or "")
+        except yaml.YAMLError as e:
+            raise C1Error(f"{path.name}: invalid YAML frontmatter\n{e}") from e
+        if isinstance(loaded, dict):
+            existing = loaded
+            text = text[match.end() :]
+    merged = {k: existing.get(k, v) if k in keep else v for k, v in front.items()}
+    merged |= {k: v for k, v in existing.items() if k not in merged}
+    path.write_text(_dump(merged) + "\n" + text.lstrip("\n"), encoding="utf-8")
 
 
 def open_in_vscode(ctx: Context, stack: str, focus: list[Path]) -> bool:

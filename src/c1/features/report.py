@@ -7,10 +7,14 @@ from ..project import IncomingFiles
 from .base import Context, Feature, markdown_document
 
 
-def render_report(ctx: Context) -> str:
+def report_extra(ctx: Context) -> dict:
+    """Report-only frontmatter: an Obsidian link to the subject."""
     subject = ctx.manifest.subject_pdf
-    extra = {"sujet": f"[[{Path(subject).name}]]"} if subject else {}
-    return markdown_document(ctx, "templates/report.md", extra)
+    return {"sujet": f"[[{Path(subject).name}]]"} if subject else {}
+
+
+def render_report(ctx: Context) -> str:
+    return markdown_document(ctx, "templates/report.md", report_extra(ctx))
 
 
 class Report(Feature):
